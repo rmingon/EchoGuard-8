@@ -33,6 +33,7 @@
 <p align="center">
   <a href="#why-an-array">Why an array</a> ·
   <a href="#how-it-works">How it works</a> ·
+  <a href="#live-dashboard">Live dashboard</a> ·
   <a href="#hardware">Hardware</a> ·
   <a href="#spi-interface">SPI interface</a> ·
   <a href="#arduino-library">Arduino library</a> ·
@@ -136,6 +137,32 @@ state and one summary line for the whole array:
 `top4` is the mean of the four strongest satellites, a figure that barely depends on sky
 geometry. If it drops on every receiver at once, interference is reaching all antennas. If it
 is low on one receiver only, the cause is local: antenna, cable or routing.
+
+### Live dashboard
+
+A web dashboard shows the whole array in real time:
+
+- **Sky view**: a 3D sky plot of every tracked satellite (GPS, BeiDou, GLONASS), with the
+  antenna dome in the middle and each antenna coloured by its state. Dot size is the mean C/N0.
+- **Earth view**: the same satellites placed on their line of sight around the globe.
+- **Modules table**: fix, satellites tracked, HDOP, `top4` C/N0 and the offset of each
+  receiver against its own reference.
+- **Timeline**: the mean C/N0 drop over the last minutes (alarm threshold 3 dB), with a heatmap
+  of the drop on each module.
+- **Interference bearing**: each antenna on the dome faces a different direction, so the pattern
+  of C/N0 drops across the eight receivers points to the source.
+
+In the capture below, five receivers lost signal at once while the three facing the other way
+stayed clean. The dashboard flags the interference and places the source at 228° ±23°
+(south-west), even though the firmware fusion still keeps all eight receivers.
+
+<p align="center">
+  <img src="docs/dashboard-interference.png" alt="Dashboard sky view: five antennas marked as jammed, interference bearing estimated at 228 degrees plus or minus 23 degrees" width="860">
+</p>
+
+<p align="center">
+  <img src="docs/dashboard-earth.png" alt="Dashboard earth view: satellites shown on their line of sight around the globe, all eight modules OK" width="860">
+</p>
 
 ## Hardware
 
@@ -352,9 +379,14 @@ EchoGuard-8 is a prototype. The first board is fully assembled and its bring-up 
 - All eight receivers are checked: NMEA output, commands sent to each module and shared reset
   line. Over 60 s, the UARTs (hardware and software) show no framing errors. Antenna detection
   (open or connected) is confirmed on receiver 2.
+- With the antennas in the 3D-printed dome, all eight receivers get a fix and the fused solution
+  runs live in the [dashboard](#live-dashboard), including a first interference test with a
+  bearing estimate.
 
-Still to do: field validation with a sky view, PPS timing on receiver 6, and the antenna dome
-on the airframe.
+Still to do: field validation against a reference receiver, PPS timing on receiver 6, and the
+antenna dome on the airframe.
+
+Build log with photos: [Hackaday.io](https://hackaday.io/project/204143-echoguard-8-8-receiver-gnss-fusion-board/log/254286-first-board-assembled-now-with-a-live-web-dashboard).
 
 Known limitation of the current board revision: BOOT0 has no pull-down resistor. Fit the BOOT0
 jumper to GND, or the MCU may start from system memory or SRAM instead of flash.
@@ -362,7 +394,8 @@ jumper to GND, or the MCU may start from system memory or SRAM instead of flash.
 ## Roadmap
 
 - [ ] Use C/N0 as a fusion weight alongside HDOP
-- [ ] Raise an interference flag when C/N0 drops on all receivers at once
+- [ ] Raise an interference flag in the firmware when C/N0 drops on all receivers at once
+      (the dashboard already does it)
 - [ ] Route one PPS signal to the host connector for precise timestamping
 - [ ] Add speed and course to the SPI packet
 - [ ] Publish field results against a reference receiver
@@ -378,7 +411,7 @@ software/              PlatformIO firmware (STM32Cube HAL + FreeRTOS)
 arduino/
   └─ EchoGuard8/       Arduino library for host boards (git submodule)
 002176_ATGM336H.pdf    Receiver datasheet
-docs/                  OSHWA certification mark (FR000034)
+docs/                  OSHWA certification mark (FR000034), dashboard captures
 licence.md             CERN-OHL-S v2 licence text
 ```
 
