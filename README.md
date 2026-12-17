@@ -18,6 +18,16 @@
 <p align="center">
   <img src="./prototype-board.jpg" alt="Assembled EchoGuard-8 prototype: eight ATGM336H receivers, each wired to its antenna by a U.FL cable, mounted in the 3D-printed dome" width="360">
   <img src="./prototype-antennas.jpg" alt="Top of the 3D-printed dome with the eight 6 × 20 mm ceramic patch antennas glued in a ring" width="360">
+  <a href="https://certification.oshwa.org/fr000034.html">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/oshwa-certification-FR000034-white.svg">
+      <img src="docs/oshwa-certification-FR000034.svg" alt="Certified open source hardware, OSHWA UID FR000034" height="56">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <img src="./3d.png" alt="3D render of the EchoGuard-8 board" width="720">
 </p>
 
 <p align="center">
@@ -368,6 +378,7 @@ software/              PlatformIO firmware (STM32Cube HAL + FreeRTOS)
 arduino/
   └─ EchoGuard8/       Arduino library for host boards (git submodule)
 002176_ATGM336H.pdf    Receiver datasheet
+docs/                  OSHWA certification mark (FR000034)
 licence.md             CERN-OHL-S v2 licence text
 ```
 
@@ -381,3 +392,6 @@ especially valuable.
 
 EchoGuard-8 is released under the **CERN Open Hardware Licence Version 2, Strongly
 Reciprocal** (CERN-OHL-S v2). See [licence.md](./licence.md) for the full text.
+
+EchoGuard-8 is [certified open source hardware](https://certification.oshwa.org/fr000034.html) by
+the Open Source Hardware Association, UID **FR000034**.
