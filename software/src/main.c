@@ -13,19 +13,55 @@
 
 void Rtt_Init(void);
 static void SystemClock_Config(void);
+
+/* Set by SystemClock_Config(): true when running from the HSE crystal, false on the HSI fallback. */
+static bool clock_on_hse;
 static void MX_GPIO_Init(void);
 
 extern void vPortSVCHandler(void);
 extern void xPortPendSVHandler(void);
 extern void xPortSysTickHandler(void);
 
+/* D3 (LED2, PA8): heartbeat. D2 (LED1, PA9): NMEA activity. */
+#define LED_HEARTBEAT_PIN GPIO_PIN_8
+#define LED_NMEA_PIN GPIO_PIN_9
+#define LED_TASK_PERIOD_MS 10u
+#define LED_HEARTBEAT_HALF_PERIOD_MS 250u
+/* D2 stays lit this long after the last valid sentence: on during each module's burst. */
+#define LED_NMEA_HOLD_MS 30u
+
+static bool NmeaActivityRecent(uint32_t now)
+{
+	const GnssModuleState *modules = Gnss_GetModules();
+	for (uint8_t i = 0; i < GNSS_MODULE_COUNT; i++)
+	{
+		const GnssModuleState *m = &modules[i];
+		if (m->last_rx_tick != 0u && (now - m->last_rx_tick) < LED_NMEA_HOLD_MS)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 static void LedTask(void *argument)
 {
 	(void)argument;
+	uint32_t heartbeat_elapsed = 0;
 	while (1)
 	{
-		HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_8);
-		vTaskDelay(pdMS_TO_TICKS(250));
+		heartbeat_elapsed += LED_TASK_PERIOD_MS;
+		if (heartbeat_elapsed >= LED_HEARTBEAT_HALF_PERIOD_MS)
+		{
+			heartbeat_elapsed = 0;
+			HAL_GPIO_TogglePin(GPIOA, LED_HEARTBEAT_PIN);
+		}
+
+		HAL_GPIO_WritePin(GPIOA,
+				  LED_NMEA_PIN,
+				  NmeaActivityRecent(HAL_GetTick()) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+
+		vTaskDelay(pdMS_TO_TICKS(LED_TASK_PERIOD_MS));
 	}
 }
 
@@ -185,7 +221,7 @@ static void PrintModulesStatus(void)
 	PrintArrayCn0(cn0);
 }
 
-/* Local clock error comes out for free: the timer counts HSI microseconds between UTC seconds. */
+/* Local clock error comes out for free: the timer counts local microseconds between UTC seconds. */
 static void PrintPps(void)
 {
 	PpsInfo p = {0};
@@ -211,6 +247,8 @@ static void FusionPrintTask(void *argument)
 	(void)argument;
 	while (1)
 	{
+		printf("[clock] %s %luHz\r\n", clock_on_hse ? "HSE" : "HSI (HSE failed)",
+		       (unsigned long)SystemCoreClock);
 		PrintModulesStatus();
 		PrintPps();
 
@@ -334,19 +372,33 @@ static void SystemClock_Config(void)
 	RCC_ClkInitTypeDef clock_config = {0};
 
 	/*
-	 * HSI 8MHz / 2 * 16 -> 64MHz SYSCLK (max reachable without HSE).
-	 * The board's HSE crystal (Y2) does not start (HSERDY never set), so HSE is not used.
+	 * Preferred: HSE crystal Y2 8MHz * 9 -> 72MHz SYSCLK, APB1 36MHz, APB2 72MHz.
+	 * Y2 has been seen not starting on some power-ups (HSERDY never set). In that case fall
+	 * back to HSI 8MHz / 2 * 16 -> 64MHz instead of hanging: timers, UARTs and the FreeRTOS
+	 * tick all derive from the actual clock at run time.
 	 */
-	oscillator_config.OscillatorType = RCC_OSCILLATORTYPE_HSI;
-	oscillator_config.HSIState = RCC_HSI_ON;
-	oscillator_config.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
+	oscillator_config.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+	oscillator_config.HSEState = RCC_HSE_ON;
+	oscillator_config.HSEPredivValue = RCC_HSE_PREDIV_DIV1;
 	oscillator_config.PLL.PLLState = RCC_PLL_ON;
-	oscillator_config.PLL.PLLSource = RCC_PLLSOURCE_HSI_DIV2;
-	oscillator_config.PLL.PLLMUL = RCC_PLL_MUL16;
-	if (HAL_RCC_OscConfig(&oscillator_config) != HAL_OK)
+	oscillator_config.PLL.PLLSource = RCC_PLLSOURCE_HSE;
+	oscillator_config.PLL.PLLMUL = RCC_PLL_MUL9;
+	clock_on_hse = (HAL_RCC_OscConfig(&oscillator_config) == HAL_OK);
+	if (!clock_on_hse)
 	{
-		while (1)
+		oscillator_config = (RCC_OscInitTypeDef){0};
+		oscillator_config.OscillatorType = RCC_OSCILLATORTYPE_HSI | RCC_OSCILLATORTYPE_HSE;
+		oscillator_config.HSEState = RCC_HSE_OFF;
+		oscillator_config.HSIState = RCC_HSI_ON;
+		oscillator_config.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
+		oscillator_config.PLL.PLLState = RCC_PLL_ON;
+		oscillator_config.PLL.PLLSource = RCC_PLLSOURCE_HSI_DIV2;
+		oscillator_config.PLL.PLLMUL = RCC_PLL_MUL16;
+		if (HAL_RCC_OscConfig(&oscillator_config) != HAL_OK)
 		{
+			while (1)
+			{
+			}
 		}
 	}
 
@@ -369,14 +421,15 @@ static void MX_GPIO_Init(void)
 {
 	__HAL_RCC_GPIOA_CLK_ENABLE();
 
+	HAL_GPIO_WritePin(GPIOA, LED_HEARTBEAT_PIN, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(GPIOA, LED_NMEA_PIN, GPIO_PIN_RESET);
+
 	GPIO_InitTypeDef gpio = {0};
-	gpio.Pin = GPIO_PIN_8;
+	gpio.Pin = LED_HEARTBEAT_PIN | LED_NMEA_PIN;
 	gpio.Mode = GPIO_MODE_OUTPUT_PP;
 	gpio.Pull = GPIO_NOPULL;
 	gpio.Speed = GPIO_SPEED_FREQ_LOW;
 	HAL_GPIO_Init(GPIOA, &gpio);
-
-	HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_SET);
 }
 
 void vApplicationMallocFailedHook(void)

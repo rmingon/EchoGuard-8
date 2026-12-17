@@ -398,8 +398,8 @@ void GnssUart_SoftUartInit(uint32_t baudrate) {
 	 * TIM3 only generates the sampling tick (update interrupt, no channel enabled), so its
 	 * channel pins (PA6/PA7/PB0/PB1) keep their GPIO roles. TIM2 is left to the PPS capture.
 	 *
-	 * The timer counts the raw timer clock (no prescaler): at 64 MHz the tick period is
-	 * rounded to 1/64 us, which keeps the baud error far below the UART tolerance.
+	 * The timer counts the raw timer clock (no prescaler): at 72 MHz the tick period is
+	 * rounded to 1/72 us, which keeps the baud error far below the UART tolerance.
 	 */
 	__HAL_RCC_TIM3_CLK_ENABLE();
 
@@ -417,7 +417,13 @@ void GnssUart_SoftUartInit(uint32_t baudrate) {
 		period = 0x10000u;
 	}
 
-	HAL_NVIC_SetPriority(TIM3_IRQn, 6, 0);
+	/*
+	 * Priority 4: above the USART/TIM2/SPI interrupts (6) so a sampling tick is never held
+	 * back by them, and above configMAX_SYSCALL_INTERRUPT_PRIORITY (5) so FreeRTOS critical
+	 * sections do not mask it either. Allowed because the tick path calls no FreeRTOS API.
+	 * A delayed tick shifts the sampling point by 1/SOFT_UART_OVERSAMPLE of a bit.
+	 */
+	HAL_NVIC_SetPriority(TIM3_IRQn, 4, 0);
 	HAL_NVIC_EnableIRQ(TIM3_IRQn);
 
 	TIM3->CR1 = 0;

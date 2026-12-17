@@ -1,5 +1,7 @@
 #include "stm32f1xx_hal.h"
 
+#include "FreeRTOS.h"
+
 #include <errno.h>
 #include <string.h>
 #include <sys/unistd.h>
@@ -70,8 +72,16 @@ static void rtt_write(const char *data, unsigned len)
 		return;
 	}
 
-	uint32_t primask = __get_PRIMASK();
-	__disable_irq();
+	/*
+	 * Mask only interrupts at configMAX_SYSCALL_INTERRUPT_PRIORITY and below, like a FreeRTOS
+	 * critical section, but usable before the scheduler starts and from an ISR. A full
+	 * __disable_irq() here held the soft UART tick (TIM3, priority 4) back for the whole copy
+	 * of a printf block (up to ~1 KB), long enough to corrupt bytes on every soft UART at once.
+	 */
+	uint32_t basepri = __get_BASEPRI();
+	__set_BASEPRI_MAX(configMAX_SYSCALL_INTERRUPT_PRIORITY);
+	__DSB();
+	__ISB();
 
 	unsigned wr = rb->wr_off;
 	unsigned rd = rb->rd_off;
@@ -92,7 +102,7 @@ static void rtt_write(const char *data, unsigned len)
 	__DMB();
 	rb->wr_off = wr;
 
-	__set_PRIMASK(primask);
+	__set_BASEPRI(basepri);
 }
 
 int _write(int file, char *ptr, int len)

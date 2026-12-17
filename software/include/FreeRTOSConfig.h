@@ -8,7 +8,9 @@
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION 0
 #define configUSE_TICKLESS_IDLE                 0
 
-#define configCPU_CLOCK_HZ                      ( ( unsigned long ) 64000000 )  /* HSI/2 x 16, see SystemClock_Config() */
+/* 72MHz on HSE or 64MHz on the HSI fallback, see SystemClock_Config(). Read when the scheduler starts. */
+extern uint32_t SystemCoreClock;
+#define configCPU_CLOCK_HZ                      ( ( unsigned long ) SystemCoreClock )
 #define configTICK_RATE_HZ                      ( ( TickType_t ) 1000 )
 
 #define configMAX_PRIORITIES                    5

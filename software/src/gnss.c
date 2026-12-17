@@ -49,16 +49,25 @@ const GnssModuleState *Gnss_GetModule(uint8_t module_index) {
 }
 
 /*
- * MOD_RST (PA0) drives the nRESET pin of all 8 modules. Open-drain with the external 10k
- * pull-up (R33): released, the line idles high, and while the STM32 itself is in reset or
- * being flashed (pin floating) the modules keep running.
+ * MOD_RST (PA0) drives the nRESET pin of all 8 modules, open-drain style. The line does not
+ * depend on the external 10k pull-up (R33): on STM32F1 the internal pull-up only exists in
+ * input mode, so "released" is input + pull-up and "asserted" is open-drain output low.
+ * While the STM32 itself is in reset or being flashed (pin floating), the modules' own
+ * nRESET pull-ups (or R33 when fitted) keep them running.
  */
 #define GNSS_RESET_PORT GPIOA
 #define GNSS_RESET_PIN GPIO_PIN_0
 
-static void reset_pin_init(void) {
-	__HAL_RCC_GPIOA_CLK_ENABLE();
-	HAL_GPIO_WritePin(GNSS_RESET_PORT, GNSS_RESET_PIN, GPIO_PIN_SET);
+static void reset_pin_release(void) {
+	GPIO_InitTypeDef gpio = {0};
+	gpio.Pin = GNSS_RESET_PIN;
+	gpio.Mode = GPIO_MODE_INPUT;
+	gpio.Pull = GPIO_PULLUP;
+	HAL_GPIO_Init(GNSS_RESET_PORT, &gpio);
+}
+
+static void reset_pin_assert(void) {
+	HAL_GPIO_WritePin(GNSS_RESET_PORT, GNSS_RESET_PIN, GPIO_PIN_RESET);
 
 	GPIO_InitTypeDef gpio = {0};
 	gpio.Pin = GNSS_RESET_PIN;
@@ -66,6 +75,11 @@ static void reset_pin_init(void) {
 	gpio.Pull = GPIO_NOPULL;
 	gpio.Speed = GPIO_SPEED_FREQ_LOW;
 	HAL_GPIO_Init(GNSS_RESET_PORT, &gpio);
+}
+
+static void reset_pin_init(void) {
+	__HAL_RCC_GPIOA_CLK_ENABLE();
+	reset_pin_release();
 }
 
 static void delay_ms(uint32_t ms) {
@@ -77,9 +91,9 @@ static void delay_ms(uint32_t ms) {
 }
 
 void Gnss_ResetModules(void) {
-	HAL_GPIO_WritePin(GNSS_RESET_PORT, GNSS_RESET_PIN, GPIO_PIN_RESET);
+	reset_pin_assert();
 	delay_ms(GNSS_RESET_PULSE_MS);
-	HAL_GPIO_WritePin(GNSS_RESET_PORT, GNSS_RESET_PIN, GPIO_PIN_SET);
+	reset_pin_release();
 }
 
 static volatile bool reset_requested;

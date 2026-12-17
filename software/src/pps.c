@@ -31,7 +31,7 @@ void Pps_Init(void) {
 	TIM2->CR1 = 0;
 	TIM2->PSC = (uint16_t)((tim_clk / 1000000u) - 1u);
 	TIM2->ARR = 0xFFFFu;
-	/* CC2 as input on TI2, filter fCK_INT N=8 (125 ns at 64 MHz), rising edge. */
+	/* CC2 as input on TI2, filter fCK_INT N=8 (111 ns at 72 MHz), rising edge. */
 	TIM2->CCMR1 = (TIM2->CCMR1 & ~(TIM_CCMR1_CC2S | TIM_CCMR1_IC2F | TIM_CCMR1_IC2PSC)) |
 		      TIM_CCMR1_CC2S_0 | (3u << TIM_CCMR1_IC2F_Pos);
 	TIM2->CCER = TIM_CCER_CC2E;
