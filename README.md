@@ -16,7 +16,8 @@
 </p>
 
 <p align="center">
-  <img src="./3d.png" alt="3D render of the EchoGuard-8 board" width="720">
+  <img src="./prototype-board.jpg" alt="Assembled EchoGuard-8 prototype: eight ATGM336H receivers, each wired to its antenna by a U.FL cable, mounted in the 3D-printed dome" width="360">
+  <img src="./prototype-antennas.jpg" alt="Top of the 3D-printed dome with the eight 6 × 20 mm ceramic patch antennas glued in a ring" width="360">
 </p>
 
 <p align="center">
@@ -131,6 +132,10 @@ is low on one receiver only, the cause is local: antenna, cable or routing.
 | PCB layout | Schematic |
 | :---: | :---: |
 | <img src="./pcb.png" alt="PCB layout" width="420"> | <img src="./schematic.png" alt="Schematic" width="420"> |
+
+<p align="center">
+  <img src="./3d.png" alt="3D render of the EchoGuard-8 board" width="720">
+</p>
 
 | | |
 | --- | --- |
@@ -330,11 +335,19 @@ top of the airframe.
 
 ## Project status
 
-EchoGuard-8 is a prototype. The firmware builds and runs on the board; hardware bring-up and
-field validation are in progress.
+EchoGuard-8 is a prototype. The first board is fully assembled and its bring-up is done on the bench:
 
-Known limitation of the current board revision: the external crystal does not start, so the
-firmware runs from the internal oscillator (64 MHz through the PLL).
+- The 8 MHz crystal starts reliably and the MCU runs at 72 MHz from it. If the crystal ever fails
+  to start, the firmware falls back to the internal oscillator (64 MHz through the PLL) and reports it.
+- All eight receivers are checked: NMEA output, commands sent to each module and shared reset
+  line. Over 60 s, the UARTs (hardware and software) show no framing errors. Antenna detection
+  (open or connected) is confirmed on receiver 2.
+
+Still to do: field validation with a sky view, PPS timing on receiver 6, and the antenna dome
+on the airframe.
+
+Known limitation of the current board revision: BOOT0 has no pull-down resistor. Fit the BOOT0
+jumper to GND, or the MCU may start from system memory or SRAM instead of flash.
 
 ## Roadmap
 
