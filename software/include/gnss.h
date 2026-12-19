@@ -76,6 +76,15 @@ typedef struct {
 /* Upper bound for one command; a 40-byte frame takes ~42 ms at 9600 baud. */
 #define GNSS_COMMAND_TIMEOUT_MS 200u
 
+/* ATGM336H factory rate. */
+#define GNSS_DEFAULT_BAUDRATE 9600u
+
+/* Rate the firmware switches the modules to at boot ($PCAS01). */
+#ifndef GNSS_BAUDRATE
+#define GNSS_BAUDRATE 19200u
+#endif
+
+/* Talks to the modules at GNSS_DEFAULT_BAUDRATE, sends $PCAS01 if baudrate differs, then follows. */
 void Gnss_Init(uint32_t baudrate);
 
 /*

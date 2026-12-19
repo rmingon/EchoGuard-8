@@ -5,19 +5,25 @@ Drives a single JLinkExe session, polls the firmware's RTT up-buffer 0 over SWD 
 halting the CPU) and prints it to stdout.
 
 Usage:  python3 tools/rtt_read.py [--seconds N] [--elf path/to/firmware.elf]
+
+tools/bridge.py reuses JLink and read_up() to read the telemetry channel.
 """
 
 import argparse
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 DEFAULT_ELF = ".pio/build/stm32f103c8_freertos/firmware.elf"
 NM = os.path.expanduser("~/.platformio/packages/toolchain-gccarmnoneeabi/bin/arm-none-eabi-nm")
 SENTINEL_ADDR = 0x08000000  # start of flash: always readable, never inside RTT RAM
+REPLY_TIMEOUT_S = 2.0
+SWD_SPEED_KHZ = "1000"  # 4000 gave read errors every minute or so on long wires
 MEM_LINE = re.compile(r"^([0-9A-F]{8}) = ((?:[0-9A-F]{2} ?)+)")
 
 
@@ -31,18 +37,43 @@ def find_control_block(elf):
 
 
 class JLink:
+    """One JLinkExe session, restarted when it stops answering (cable knocked, board reset)."""
+
     def __init__(self, device):
-        exe = shutil.which("JLinkExe")
-        if exe is None:
+        self.exe = shutil.which("JLinkExe")
+        if self.exe is None:
             sys.exit("JLinkExe not found in PATH")
+        self.device = device
+        self.down = False
+        self.start()
+
+    def start(self):
         self.proc = subprocess.Popen(
-            [exe, "-device", device, "-if", "SWD", "-speed", "4000", "-autoconnect", "1", "-NoGui", "1"],
+            [self.exe, "-device", self.device, "-if", "SWD", "-speed", SWD_SPEED_KHZ, "-autoconnect", "1", "-NoGui", "1"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
         )
+        self.lines = queue.Queue()
+        threading.Thread(target=self.pump, args=(self.proc, self.lines), daemon=True).start()
+
+    @staticmethod
+    def pump(proc, lines):
+        for line in proc.stdout:
+            lines.put(line.strip())
+        lines.put(None)
+
+    def lost(self, reason):
+        if not self.down:
+            print(f"link lost ({reason}), retrying", file=sys.stderr)
+        self.down = True
+        self.proc.kill()
+        self.proc.wait()
+        time.sleep(0.3)
+        self.start()
+        raise IOError(reason)
 
     def send(self, cmd):
         self.proc.stdin.write(cmd + "\n")
@@ -54,16 +85,30 @@ class JLink:
         JLinkExe gives no end-of-output marker (and mem8 may print more bytes than asked), so
         a sentinel read of a fixed flash word is sent after it to know where the output ends.
         """
-        self.send(cmd)
-        self.send(f"mem32 0x{SENTINEL_ADDR:08X} 1")
+        try:
+            self.send(cmd)
+            self.send(f"mem32 0x{SENTINEL_ADDR:08X} 1")
+        except OSError as error:
+            self.lost(error)
         lines = []
         while True:
-            line = self.proc.stdout.readline()
-            if not line:
-                sys.exit("JLinkExe exited")
-            line = line.strip()
+            try:
+                line = self.lines.get(timeout=REPLY_TIMEOUT_S)
+            except queue.Empty:
+                self.lost(f"no reply to '{cmd}', last output: {lines[-3:]}")
+            if line is None:
+                self.lost("JLinkExe exited")
             if line.startswith(f"{SENTINEL_ADDR:08X} = "):
+                if self.down:
+                    print("link back", file=sys.stderr)
+                self.down = False
                 return lines
+            if "Could not read memory" in line:
+                self.lost("memory read failed")
+            if "Cannot connect to J-Link" in line:
+                self.lost("J-Link probe not found")
+            if "Could not connect to the target device" in line:
+                self.lost("no answer from the MCU: check the board supply and the SWD cable")
             lines.append(line)
 
     def read_mem(self, addr, length):
@@ -99,6 +144,26 @@ def u32(buf, off):
     return int.from_bytes(buf[off:off + 4], "little")
 
 
+def read_up(jl, cb, channel):
+    """Drain one RTT up-buffer. Returns b"" when it is empty, None when the target is not ready."""
+    desc_addr = cb + 24 + 24 * channel  # id[16] + max_up + max_down, then 24 bytes per buffer
+    try:
+        desc = jl.read_mem(desc_addr, 24)
+        buf, size, wr, rd = u32(desc, 4), u32(desc, 8), u32(desc, 12), u32(desc, 16)
+        if size == 0 or wr >= size or rd >= size:
+            return None  # firmware not initialised yet
+        if wr == rd:
+            return b""
+        if wr > rd:
+            data = jl.read_mem(buf + rd, wr - rd)
+        else:
+            data = jl.read_mem(buf + rd, size - rd) + (jl.read_mem(buf, wr) if wr else b"")
+        jl.write_u32(desc_addr + 16, wr)
+        return data
+    except IOError:
+        return None  # target busy, resetting, or link lost
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--elf", default=DEFAULT_ELF)
@@ -107,26 +172,15 @@ def main():
     args = ap.parse_args()
 
     cb = find_control_block(args.elf)
-    up = cb + 24  # id[16] + max_up + max_down
     jl = JLink(args.device)
     deadline = time.monotonic() + args.seconds if args.seconds > 0 else None
     try:
         while deadline is None or time.monotonic() < deadline:
-            try:
-                desc = jl.read_mem(up, 24)
-            except IOError:
-                time.sleep(0.2)  # target busy / resetting
+            data = read_up(jl, cb, 0)
+            if data is None:
+                time.sleep(0.2)
                 continue
-            buf, size, wr, rd = u32(desc, 4), u32(desc, 8), u32(desc, 12), u32(desc, 16)
-            if size == 0 or wr >= size or rd >= size:
-                time.sleep(0.2)  # firmware not initialised yet
-                continue
-            if wr != rd:
-                if wr > rd:
-                    data = jl.read_mem(buf + rd, wr - rd)
-                else:
-                    data = jl.read_mem(buf + rd, size - rd) + (jl.read_mem(buf, wr) if wr else b"")
-                jl.write_u32(up + 16, wr)
+            if data:
                 sys.stdout.write(data.decode("ascii", "replace"))
                 sys.stdout.flush()
             time.sleep(0.1)

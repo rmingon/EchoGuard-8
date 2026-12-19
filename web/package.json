@@ -1,0 +1,13 @@
+{
+  "name": "echoguard-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "three": "^0.170.0",
+    "world-atlas": "^2.0.2"
+  }
+}

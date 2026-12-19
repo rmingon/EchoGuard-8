@@ -15,3 +15,6 @@ fp-info-cache
 # PlatformIO and editors (software/ has its own .gitignore as well)
 .pio/
 .vscode/
+
+# Web interface
+node_modules/

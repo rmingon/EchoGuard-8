@@ -9,6 +9,7 @@
 
 #include "gnss_uart.h"
 #include "nmea.h"
+#include "telemetry.h"
 
 typedef struct {
 	char line[96];
@@ -130,6 +131,17 @@ uint8_t Gnss_SendCommandAll(const char *body) {
 	return ok;
 }
 
+/* CASIC $PCAS01 argument for a baud rate, -1 if the module does not support it. */
+static int baud_code(uint32_t baudrate) {
+	static const uint32_t kRates[] = {4800u, 9600u, 19200u, 38400u, 57600u, 115200u};
+	for (size_t i = 0; i < sizeof(kRates) / sizeof(kRates[0]); i++) {
+		if (kRates[i] == baudrate) {
+			return (int)i;
+		}
+	}
+	return -1;
+}
+
 void Gnss_Init(uint32_t baudrate) {
 	for (uint8_t i = 1; i <= GNSS_MODULE_COUNT; i++) {
 		GnssModuleState *m = module_by_index(i);
@@ -146,8 +158,22 @@ void Gnss_Init(uint32_t baudrate) {
 
 	reset_pin_init();
 	GnssUart_GpioInit();
-	GnssUart_HardwareUartsInit(baudrate);
-	GnssUart_SoftUartInit(baudrate);
+	GnssUart_HardwareUartsInit(GNSS_DEFAULT_BAUDRATE);
+	GnssUart_SoftUartInit(GNSS_DEFAULT_BAUDRATE);
+
+	/*
+	 * The modules start at their factory 9600 baud after a power cycle, or keep the rate set
+	 * at the previous boot (VBAT holds it). Ask for the new rate at 9600, then follow: a module
+	 * already switched just sees one garbled line. The transmits return once the stop bit is out.
+	 */
+	char cmd[16];
+	int code = baud_code(baudrate);
+	if (baudrate != GNSS_DEFAULT_BAUDRATE && code >= 0) {
+		snprintf(cmd, sizeof(cmd), "PCAS01,%d", code);
+		(void)Gnss_SendCommandAll(cmd);
+		GnssUart_HardwareUartsInit(baudrate);
+		GnssUart_SoftUartInit(baudrate);
+	}
 	GnssUart_StartHardwareRx();
 }
 
@@ -180,6 +206,8 @@ static void top_insert(uint8_t *top, uint8_t value) {
 static void ingest_gsv(uint8_t module_index, GnssModuleState *m, const NmeaGsv *gsv) {
 	GnssConstellation c = constellation_from_talker(gsv->talker);
 	GsvAccumulator *acc = &gsv_acc[module_index - 1][c];
+
+	Telemetry_SendGsv(module_index, c, gsv);
 
 	if (gsv->msg_num == 1) {
 		memset(&acc->work, 0, sizeof(acc->work));

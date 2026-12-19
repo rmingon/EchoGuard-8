@@ -391,6 +391,7 @@ bool Nmea_ParseGsv(const char *sentence, NmeaGsv *out) {
 	for (size_t g = 0; g < groups; g++) {
 		const char *prn_s = tokens[4u + (g * 4u)];
 		const char *elev_s = tokens[5u + (g * 4u)];
+		const char *az_s = tokens[6u + (g * 4u)];
 		const char *snr_s = tokens[7u + (g * 4u)];
 
 		uint32_t prn = 0;
@@ -398,13 +399,16 @@ bool Nmea_ParseGsv(const char *sentence, NmeaGsv *out) {
 			continue; /* Empty slot (padding on the last page). */
 		}
 		uint32_t elev = 0;
+		uint32_t az = 0;
 		uint32_t snr = 0;
 		(void)parse_u32(elev_s, &elev);
+		(void)parse_u32(az_s, &az);
 		(void)parse_u32(snr_s, &snr);
 
 		NmeaGsvSat *sat = &parsed.sats[parsed.sat_count++];
 		sat->prn = (uint8_t)(prn > 255u ? 255u : prn);
 		sat->elevation_deg = (uint8_t)(elev > 90u ? 90u : elev);
+		sat->azimuth_deg = (uint16_t)(az % 360u);
 		sat->cn0_dbhz = (uint8_t)(snr > 99u ? 99u : snr);
 	}
 

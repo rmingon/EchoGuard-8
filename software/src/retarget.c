@@ -6,8 +6,11 @@
 #include <string.h>
 #include <sys/unistd.h>
 
+#include "rtt.h"
+
 /*
  * printf() goes to SEGGER RTT up-channel 0 (read over SWD by J-Link, no extra pin).
+ * Up-channel 1 carries the binary telemetry frames (see telemetry.h).
  * SWO/ITM can't be used on this board: PB3 (TRACESWO) is wired as SPI1 SCK.
  *
  * Minimal RTT control block, layout-compatible with SEGGER's. The J-Link host finds it by
@@ -17,6 +20,11 @@
 
 #ifndef RTT_UP_BUFFER_SIZE
 #define RTT_UP_BUFFER_SIZE 1024u
+#endif
+
+/* Holds the GSV burst of the 8 modules (about 1.3 KB within 200 ms) between two host reads. */
+#ifndef RTT_TELEMETRY_BUFFER_SIZE
+#define RTT_TELEMETRY_BUFFER_SIZE 2048u
 #endif
 
 typedef struct {
@@ -32,11 +40,12 @@ typedef struct {
 	char id[16];
 	int max_up_buffers;
 	int max_down_buffers;
-	RttRingBuffer up[1];
+	RttRingBuffer up[2];
 	RttRingBuffer down[1];
 } RttControlBlock;
 
 static char rtt_up_buffer[RTT_UP_BUFFER_SIZE];
+static char rtt_telemetry_buffer[RTT_TELEMETRY_BUFFER_SIZE];
 static char rtt_down_buffer[16];
 RttControlBlock _SEGGER_RTT;
 
@@ -45,12 +54,16 @@ void Rtt_Init(void)
 	RttControlBlock *cb = &_SEGGER_RTT;
 
 	memset(cb, 0, sizeof(*cb));
-	cb->max_up_buffers = 1;
+	cb->max_up_buffers = 2;
 	cb->max_down_buffers = 1;
 
 	cb->up[0].name = "Terminal";
 	cb->up[0].buffer = rtt_up_buffer;
 	cb->up[0].size = sizeof(rtt_up_buffer);
+
+	cb->up[RTT_CHANNEL_TELEMETRY].name = "Telemetry";
+	cb->up[RTT_CHANNEL_TELEMETRY].buffer = rtt_telemetry_buffer;
+	cb->up[RTT_CHANNEL_TELEMETRY].size = sizeof(rtt_telemetry_buffer);
 
 	cb->down[0].name = "Terminal";
 	cb->down[0].buffer = rtt_down_buffer;
@@ -64,12 +77,13 @@ void Rtt_Init(void)
 	__DMB();
 }
 
-static void rtt_write(const char *data, unsigned len)
+/* whole: write all of data or nothing, so a frame is never cut. Otherwise the tail is dropped. */
+static bool rtt_write(unsigned channel, const char *data, unsigned len, bool whole)
 {
-	RttRingBuffer *rb = &_SEGGER_RTT.up[0];
+	RttRingBuffer *rb = &_SEGGER_RTT.up[channel];
 	if (rb->buffer == NULL)
 	{
-		return;
+		return false;
 	}
 
 	/*
@@ -86,9 +100,10 @@ static void rtt_write(const char *data, unsigned len)
 	unsigned wr = rb->wr_off;
 	unsigned rd = rb->rd_off;
 	unsigned free_bytes = (rd > wr) ? (rd - wr - 1u) : (rb->size - (wr - rd) - 1u);
-	if (len > free_bytes)
+	bool fits = (len <= free_bytes);
+	if (!fits)
 	{
-		len = free_bytes;
+		len = whole ? 0u : free_bytes;
 	}
 
 	while (len-- > 0u)
@@ -103,6 +118,12 @@ static void rtt_write(const char *data, unsigned len)
 	rb->wr_off = wr;
 
 	__set_BASEPRI(basepri);
+	return fits;
+}
+
+bool Rtt_WriteBlock(unsigned channel, const void *data, unsigned len)
+{
+	return rtt_write(channel, data, len, true);
 }
 
 int _write(int file, char *ptr, int len)
@@ -114,6 +135,6 @@ int _write(int file, char *ptr, int len)
 		return -1;
 	}
 
-	rtt_write(ptr, (unsigned)len);
+	(void)rtt_write(RTT_CHANNEL_CONSOLE, ptr, (unsigned)len, false);
 	return len;
 }

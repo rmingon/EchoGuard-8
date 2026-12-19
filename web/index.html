@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EchoGuard-8</title>
+    <link rel="stylesheet" href="node_modules/leaflet/dist/leaflet.css" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "leaflet": "./node_modules/leaflet/dist/leaflet-src.esm.js",
+          "three": "./node_modules/three/build/three.module.js",
+          "three/addons/": "./node_modules/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <header>
+      <h1>EchoGuard-8</h1>
+      <span id="source"></span>
+      <span id="link">Waiting for the bridge</span>
+    </header>
+    <main>
+      <section id="view">
+        <div id="scene">
+          <div id="sky" class="view"></div>
+          <div id="globe" class="view" hidden><p class="view-note"></p></div>
+          <div id="view-switch">
+            <button data-view="sky">Sky</button>
+            <button data-view="globe">Earth</button>
+          </div>
+          <div id="map"></div>
+          <div id="sat-tooltip" class="tooltip" hidden></div>
+          <ul id="legend">
+            <li><i style="background: #338ced"></i>GPS</li>
+            <li><i style="background: #e76624"></i>BeiDou</li>
+            <li><i style="background: #00a888"></i>GLONASS</li>
+            <li><i style="background: #6b6b6b"></i>Not tracked</li>
+            <li class="note">Dot size: mean C/N0</li>
+          </ul>
+        </div>
+        <div id="timeline-wrap">
+          <canvas id="timeline"></canvas>
+          <div id="timeline-tooltip" class="tooltip grid" hidden></div>
+        </div>
+      </section>
+      <aside>
+        <section id="status"></section>
+        <section>
+          <h2>Modules</h2>
+          <table id="modules"></table>
+          <p class="note">
+            Top 4: mean of the module's 4 strongest C/N0 (dB-Hz). Offset: against its own reference (dB).
+          </p>
+        </section>
+        <section id="satellite"></section>
+        <details>
+          <summary>Dome settings</summary>
+          <p class="note">
+            Pocket A is opposite the J13 cable slot. The others follow counter-clockwise, seen from above.
+          </p>
+          <div class="fields">
+            <label>Heading of pocket A (°)<input id="heading" type="number" min="0" max="359" step="1" /></label>
+            <label>Detection threshold (dB)<input id="threshold" type="number" min="1" max="15" step="0.5" /></label>
+          </div>
+          <div id="wiring" class="fields"></div>
+          <button id="reset-reference">Relearn the C/N0 reference</button>
+
+          <h3>Sky calibration</h3>
+          <p class="note">
+            Fixed dome, open sky, no interference: each satellite is a known source that shows where each antenna
+            points.
+          </p>
+          <div id="calibration"></div>
+          <div class="buttons">
+            <button id="apply-heading" disabled>Apply measured heading</button>
+            <button id="apply-wiring" disabled>Infer wiring</button>
+            <button id="reset-calibration">Reset</button>
+          </div>
+        </details>
+      </aside>
+    </main>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

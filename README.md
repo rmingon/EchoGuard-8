@@ -84,7 +84,7 @@ flowchart LR
     end
 
     G1 -- "USART 1/2/3" --> P["NMEA parser<br>GGA · RMC · GSV"]
-    G2 -- "software UART<br>TIM3, 8× oversampling" --> P
+    G2 -- "software UART<br>TIM3, 4× oversampling" --> P
 
     P --> E["Epoch alignment<br>same UTC instant"]
     E --> M["Median reference<br>+ outlier gate"]
@@ -178,7 +178,7 @@ is low on one receiver only, the cause is local: antenna, cable or routing.
 | 7 | U14 | PA5 | Software UART |
 | 8 | U16 | PA7 | Software UART |
 
-All receivers run at 9600 baud. The complete pin list is in [software/README.md](./software/README.md).
+All receivers run at 19200 baud (switched from their factory 9600 at boot). The complete pin list is in [software/README.md](./software/README.md).
 
 ### ATGM336H at a glance
 
@@ -330,6 +330,29 @@ pio run -t upload            # flash over SWD
 python3 tools/rtt_read.py    # live debug console (SEGGER RTT)
 ```
 
+### Web interface
+
+A browser view of the sky and of the array, fed through the same J-Link probe:
+
+```bash
+cd web && npm install && cd ..                 # once
+python3 software/tools/bridge.py               # live board
+python3 software/tools/bridge.py --sim         # no board: simulated sky and jammer
+```
+
+Open <http://127.0.0.1:8008>. It shows every satellite on a 3D sky dome you can orbit, its C/N0
+on each of the 8 antennas, the state of each receiver, and a timeline of the C/N0 drop per
+receiver. An Earth view puts the same satellites around the globe: NMEA gives no range, so each
+one sits on its line of sight at the nominal orbit radius of its constellation. A small map
+follows the fused position and the position of each receiver; its background comes from
+OpenStreetMap, so it needs an internet connection and sends the viewed area to their servers. When the whole array drops, the interference is flagged and its bearing is estimated
+from which antennas of the tilted dome drop the most.
+
+That bearing is coarse (a 45° sector at best), only works with the tilted dome
+(`hardware/mechanical/antenna_dome.py`), and needs the dome heading and the module-to-pocket
+wiring entered in the settings panel. With a fixed dome and an open sky, the sky calibration in
+the same panel measures both from the satellites themselves.
+
 Then connect `J11` to your host and start reading packets. Give the receivers a clear view of
 the sky: a cold start takes around half a minute before the first fix.
 
@@ -347,11 +370,10 @@ top of the airframe.
 
 EchoGuard-8 is a prototype. The first board is fully assembled and its bring-up is done on the bench:
 
-- The 8 MHz crystal starts reliably and the MCU runs at 72 MHz from it. If the crystal ever fails
-  to start, the firmware falls back to the internal oscillator (64 MHz through the PLL) and reports it.
-- All eight receivers are checked: NMEA output, commands sent to each module and shared reset
-  line. Over 60 s, the UARTs (hardware and software) show no framing errors. Antenna detection
-  (open or connected) is confirmed on receiver 2.
+- The MCU runs at 72 MHz from the 8 MHz crystal, with a fallback to the internal oscillator
+  (64 MHz through the PLL) if the crystal does not start.
+- The receivers run at 19200 baud: the firmware switches them from their factory 9600 at boot
+  with a `$PCAS01` command. NMEA output, commands and the shared reset line are checked.
 
 Still to do: field validation with a sky view, PPS timing on receiver 6, and the antenna dome
 on the airframe.
@@ -374,7 +396,8 @@ hardware/              KiCad project: schematic and PCB
 software/              PlatformIO firmware (STM32Cube HAL + FreeRTOS)
   ├─ src/              GNSS drivers, NMEA parser, fusion, SPI output
   ├─ include/          Public headers
-  └─ tools/            RTT debug reader
+  └─ tools/            RTT debug reader, bridge to the web interface
+web/                   Browser interface: 3D sky view, receiver state, interference bearing
 arduino/
   └─ EchoGuard8/       Arduino library for host boards (git submodule)
 002176_ATGM336H.pdf    Receiver datasheet

@@ -32,14 +32,20 @@ typedef enum {
 	SOFT_RX_STOP = 3,
 } SoftRxState;
 
-/* Oversampling of the software UART: the TIM3 tick runs at baud * SOFT_UART_OVERSAMPLE. */
-#define SOFT_UART_OVERSAMPLE 8u
+/*
+ * Oversampling of the software UART: the TIM3 tick runs at baud * soft_oversample. 8 up to 9600
+ * baud, 4 above: the tick costs a few hundred cycles, so 19200 * 8 would leave no CPU at 72 MHz.
+ */
+#define SOFT_UART_OVERSAMPLE_LOW_BAUD 8u
+#define SOFT_UART_OVERSAMPLE_HIGH_BAUD 4u
+static uint8_t soft_oversample = SOFT_UART_OVERSAMPLE_LOW_BAUD;
 
 typedef struct {
+	/* RX: ticks are counted down to the next sampling point. */
 	SoftRxState state;
-	uint8_t sub_tick;
-	uint8_t bit_index;
-	uint8_t byte;
+	uint8_t rx_count;
+	uint8_t rx_bits;
+	uint8_t rx_byte;
 	RingBuffer rb;
 
 	/*
@@ -49,9 +55,22 @@ typedef struct {
 	uint8_t tx_buf[GNSS_UART_TX_SIZE];
 	volatile uint16_t tx_len;
 	volatile uint16_t tx_pos;
-	uint8_t tx_sub;
-	uint8_t tx_bit; /* 0 = start bit, 1..8 = data bits (LSB first), 9 = stop bit. */
+	uint16_t tx_shift; /* Frame bits left to send, LSB first (start, 8 data, stop). */
+	uint8_t tx_count; /* Ticks left in the current bit. */
+	uint8_t tx_bits_left;
 } SoftUartChannel;
+
+/* Pins of the channels that use the software UART, resolved once at init for the tick. */
+typedef struct {
+	SoftUartChannel *ch;
+	volatile uint32_t *tx_bsrr;
+	uint32_t tx_mask;
+	bool rx_on_gpiob; /* Soft RX pins are all on GPIOA or GPIOB. */
+	uint16_t rx_mask;
+} SoftUartPins;
+
+static SoftUartPins soft_pins[GNSS_MODULE_COUNT];
+static uint8_t soft_pin_count;
 
 static SoftUartChannel soft_channels[GNSS_MODULE_COUNT];
 
@@ -301,98 +320,99 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
 	(void)HAL_UART_Receive_IT(huart, byte, 1);
 }
 
-static bool read_pin(GPIO_TypeDef *port, uint16_t pin) {
-	return (port->IDR & pin) != 0;
-}
+#define SOFT_UART_FAST __attribute__((optimize("O2")))
 
-static void soft_tx_tick(SoftUartChannel *ch, const GnssUartPins *pins) {
+static inline SOFT_UART_FAST void soft_tx_tick(const SoftUartPins *p, uint8_t os) {
+	SoftUartChannel *ch = p->ch;
 	if (ch->tx_pos >= ch->tx_len) {
 		return;
 	}
-	if (ch->tx_sub == 0) {
-		bool level;
-		if (ch->tx_bit == 0) {
-			level = false;
-		} else if (ch->tx_bit <= 8u) {
-			level = ((ch->tx_buf[ch->tx_pos] >> (ch->tx_bit - 1u)) & 1u) != 0;
-		} else {
-			level = true;
+	if (ch->tx_count == 0) {
+		if (ch->tx_bits_left == 0) {
+			ch->tx_shift = (uint16_t)(((uint16_t)ch->tx_buf[ch->tx_pos] << 1) | 0x200u);
+			ch->tx_bits_left = 10u;
 		}
-		pins->tx_port->BSRR = level ? (uint32_t)pins->tx_pin : ((uint32_t)pins->tx_pin << 16);
+		*p->tx_bsrr = (ch->tx_shift & 1u) ? p->tx_mask : (p->tx_mask << 16);
+		ch->tx_shift >>= 1;
+		ch->tx_bits_left--;
+		ch->tx_count = os;
 	}
-	if (++ch->tx_sub == SOFT_UART_OVERSAMPLE) {
-		ch->tx_sub = 0;
-		if (++ch->tx_bit == 10u) {
-			ch->tx_bit = 0;
-			ch->tx_pos++;
-		}
+	/* The byte is done once its stop bit has lasted a full bit time. */
+	if (--ch->tx_count == 0 && ch->tx_bits_left == 0) {
+		ch->tx_pos++;
 	}
 }
 
-static void soft_uart_tick(void) {
+static inline SOFT_UART_FAST void soft_rx_tick(SoftUartChannel *ch, bool level, uint8_t os) {
+	if (ch->state == SOFT_RX_IDLE) {
+		if (!level) {
+			ch->state = SOFT_RX_START;
+			ch->rx_count = (uint8_t)(os / 2u);
+		}
+		return;
+	}
+	if (--ch->rx_count != 0) {
+		return;
+	}
+	ch->rx_count = os;
+
+	switch (ch->state) {
+	case SOFT_RX_START:
+		if (level) {
+			ch->state = SOFT_RX_IDLE; /* Glitch, not a start bit. */
+		} else {
+			ch->state = SOFT_RX_DATA;
+			ch->rx_bits = 0;
+			ch->rx_byte = 0;
+		}
+		break;
+	case SOFT_RX_DATA:
+		ch->rx_byte = (uint8_t)((ch->rx_byte >> 1) | (level ? 0x80u : 0u));
+		if (++ch->rx_bits == 8u) {
+			ch->state = SOFT_RX_STOP;
+		}
+		break;
+	default: /* SOFT_RX_STOP */
+		if (level) {
+			ring_push_byte(&ch->rb, ch->rx_byte);
+		}
+		ch->state = SOFT_RX_IDLE;
+		break;
+	}
+}
+
+static SOFT_UART_FAST void soft_uart_tick(void) {
+	/* One read per port: every channel is sampled at the same instant, and IDR is slow (APB2). */
+	uint32_t idr_a = GPIOA->IDR;
+	uint32_t idr_b = GPIOB->IDR;
+	uint8_t os = soft_oversample;
+
+	for (uint8_t i = 0; i < soft_pin_count; i++) {
+		const SoftUartPins *p = &soft_pins[i];
+		soft_tx_tick(p, os);
+		soft_rx_tick(p->ch, ((p->rx_on_gpiob ? idr_b : idr_a) & p->rx_mask) != 0, os);
+	}
+}
+
+void GnssUart_SoftUartInit(uint32_t baudrate) {
+	/* Stop the tick first: this may run again to change the baud rate. */
+	TIM3->CR1 = 0;
+	memset(soft_channels, 0, sizeof(soft_channels));
+	soft_oversample = (baudrate > 9600u) ? SOFT_UART_OVERSAMPLE_HIGH_BAUD : SOFT_UART_OVERSAMPLE_LOW_BAUD;
+
+	soft_pin_count = 0;
 	for (size_t i = 0; i < GNSS_MODULE_COUNT; i++) {
 		const GnssUartPins *pins = &kGnssUartPins[i];
 		if (pins->uart_instance != NULL) {
 			continue;
 		}
-
-		SoftUartChannel *ch = &soft_channels[i];
-		soft_tx_tick(ch, pins);
-		bool level = read_pin(pins->rx_port, pins->rx_pin);
-
-		switch (ch->state) {
-		case SOFT_RX_IDLE:
-			if (!level) {
-				ch->state = SOFT_RX_START;
-				ch->sub_tick = 0;
-			}
-			break;
-		case SOFT_RX_START:
-			ch->sub_tick++;
-			if (ch->sub_tick == SOFT_UART_OVERSAMPLE / 2u) {
-				if (!level) {
-					ch->state = SOFT_RX_DATA;
-					ch->sub_tick = 0;
-					ch->bit_index = 0;
-					ch->byte = 0;
-				} else {
-					ch->state = SOFT_RX_IDLE;
-				}
-			}
-			break;
-		case SOFT_RX_DATA:
-			ch->sub_tick++;
-			if (ch->sub_tick == SOFT_UART_OVERSAMPLE) {
-				if (level) {
-					ch->byte |= (uint8_t)(1u << ch->bit_index);
-				}
-				ch->bit_index++;
-				ch->sub_tick = 0;
-				if (ch->bit_index >= 8) {
-					ch->state = SOFT_RX_STOP;
-				}
-			}
-			break;
-		case SOFT_RX_STOP:
-			ch->sub_tick++;
-			if (ch->sub_tick == SOFT_UART_OVERSAMPLE) {
-				if (level) {
-					ring_push_byte(&ch->rb, ch->byte);
-				}
-				ch->state = SOFT_RX_IDLE;
-				ch->sub_tick = 0;
-			}
-			break;
-		default:
-			ch->state = SOFT_RX_IDLE;
-			ch->sub_tick = 0;
-			break;
-		}
+		SoftUartPins *p = &soft_pins[soft_pin_count++];
+		p->ch = &soft_channels[i];
+		p->tx_bsrr = &pins->tx_port->BSRR;
+		p->tx_mask = pins->tx_pin;
+		p->rx_on_gpiob = (pins->rx_port == GPIOB);
+		p->rx_mask = pins->rx_pin;
 	}
-}
-
-void GnssUart_SoftUartInit(uint32_t baudrate) {
-	memset(soft_channels, 0, sizeof(soft_channels));
 
 	/*
 	 * TIM3 only generates the sampling tick (update interrupt, no channel enabled), so its
@@ -408,7 +428,7 @@ void GnssUart_SoftUartInit(uint32_t baudrate) {
 		tim_clk *= 2u;
 	}
 
-	uint32_t tick_hz = baudrate * SOFT_UART_OVERSAMPLE;
+	uint32_t tick_hz = baudrate * soft_oversample;
 	uint32_t period = (tim_clk + (tick_hz / 2u)) / tick_hz;
 	if (period < 2u) {
 		period = 2u;
@@ -421,7 +441,7 @@ void GnssUart_SoftUartInit(uint32_t baudrate) {
 	 * Priority 4: above the USART/TIM2/SPI interrupts (6) so a sampling tick is never held
 	 * back by them, and above configMAX_SYSCALL_INTERRUPT_PRIORITY (5) so FreeRTOS critical
 	 * sections do not mask it either. Allowed because the tick path calls no FreeRTOS API.
-	 * A delayed tick shifts the sampling point by 1/SOFT_UART_OVERSAMPLE of a bit.
+	 * A delayed tick shifts the sampling point by one oversampling step.
 	 */
 	HAL_NVIC_SetPriority(TIM3_IRQn, 4, 0);
 	HAL_NVIC_EnableIRQ(TIM3_IRQn);

@@ -31,6 +31,7 @@ typedef struct {
 typedef struct {
 	uint8_t prn;
 	uint8_t elevation_deg; /* 0..90, 0 when the field is empty. */
+	uint16_t azimuth_deg;  /* 0..359, 0 when the field is empty. */
 	uint8_t cn0_dbhz;      /* 0 = satellite in view but not tracked (empty SNR field). */
 } NmeaGsvSat;
 

@@ -9,9 +9,10 @@
 #include "gnss_fusion.h"
 #include "gnss_uart.h"
 #include "pps.h"
+#include "rtt.h"
 #include "spi_fusion.h"
+#include "telemetry.h"
 
-void Rtt_Init(void);
 static void SystemClock_Config(void);
 
 /* Set by SystemClock_Config(): true when running from the HSE crystal, false on the HSI fallback. */
@@ -281,6 +282,8 @@ static void FusionPrintTask(void *argument)
 			printf("[fusion %s] no fix\r\n", FusionStatusToString(r.status));
 		}
 
+		Telemetry_SendStatus(clock_on_hse);
+
 		vTaskDelay(pdMS_TO_TICKS(1000));
 	}
 }
@@ -350,7 +353,7 @@ int main(void)
 	SystemClock_Config();
 	MX_GPIO_Init();
 
-	Gnss_Init(9600);
+	Gnss_Init(GNSS_BAUDRATE);
 	Pps_Init();
 	GnssFusion_Init();
 	SpiFusion_Init();
