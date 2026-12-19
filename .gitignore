@@ -5,6 +5,7 @@
 ~*.lck
 *.lck
 *-backups/
+backups/
 .history/
 _autosave-*
 *.kicad_sch-bak
