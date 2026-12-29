@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/rmingon/EchoGuard-8/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/rmingon/EchoGuard-8/actions/workflows/tests.yml/badge.svg"></a>
   <img alt="License: CERN-OHL-S v2" src="https://img.shields.io/badge/license-CERN--OHL--S%20v2-blue">
   <img alt="Hardware: KiCad" src="https://img.shields.io/badge/hardware-KiCad-314CB0">
   <img alt="MCU: STM32F103C8" src="https://img.shields.io/badge/MCU-STM32F103C8-03234B">
