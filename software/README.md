@@ -32,16 +32,16 @@ Commands are sent with `Gnss_SendCommand(module, "PCAS10,0")` (checksum and CRLF
 - `PPS` (`PA1`): 1PPS of GNSS #6 (U12), captured on the rising edge by `TIM2_CH2` at 1 MHz
   (`include/pps.h`). The RTT console prints the edge count and the measured local clock error.
 
-## SPI Fused Output (J11)
+## SPI Fused Output (J13)
 
-Hardware SPI connector `J11` (JST-SH 1x06):
+Hardware SPI connector `J13` (JST-SH 1x08):
 
-- Pin 1: `SS` (PB1, active-low)
-- Pin 2: `MOSI` (PB5)
-- Pin 3: `MISO` (PB4)
-- Pin 4: `SCK` (PB3)
-- Pin 5: `GND`
-- Pin 6: `+3.3V`
+- Pins 1, 2: `+3.3V`
+- Pins 3, 4: `GND`
+- Pin 5: `SCK` (PB3)
+- Pin 6: `MISO` (PB4)
+- Pin 7: `MOSI` (PB5)
+- Pin 8: `SS` (PB1, active-low)
 
 Firmware exposes the fused GNSS solution as an `SPI1` slave (remapped to PB3/PB4/PB5). Each `SS` assertion starts
 a streamed `SPI_FUSION_PACKET_SIZE`-byte packet on `MISO` (see `include/spi_fusion.h`).

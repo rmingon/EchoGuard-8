@@ -180,7 +180,7 @@ stayed clean. The dashboard flags the interference and places the source at 228�
 | **MCU** | STM32F103C8T6 (Cortex-M3, 64 KB flash, 20 KB RAM) |
 | **Stack-up** | 4 layers: signal / GND / +3.3 V / signal |
 | **Supply** | Single regulated 3.3 V input, LC filter on every receiver |
-| **Host link** | SPI slave on a 6-pin JST-SH connector (`J11`) |
+| **Host link** | SPI slave on an 8-pin JST-SH connector (`J13`) |
 | **Debug** | SWD header, reset and boot controls, one test point pair and one LED per receiver |
 | **Storage** | One 24LC32 EEPROM on each receiver's I²C port |
 | **Design tool** | KiCad |
@@ -228,11 +228,14 @@ EchoGuard-8 is an **SPI slave** (mode 0, MSB first). Each time the host asserts 
 board streams one 32-byte little-endian packet on `MISO`. The host can send a command on
 `MOSI` in the same transaction, see below.
 
-**Connector `J11` (JST-SH, 6 pins)**
+**Connector `J13` (JST-SH, 8 pins)**
 
-| Pin | 1 | 2 | 3 | 4 | 5 | 6 |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Signal | `SS` (active low) | `MOSI` | `MISO` | `SCK` | `GND` | `+3.3V` |
+| Pin | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Signal | `+3.3V` | `+3.3V` | `GND` | `GND` | `SCK` | `MISO` | `MOSI` | `SS` (active low) |
+
+Older boards with a 6-pin connector marked `J11` use another order: 1 `SS`, 2 `MOSI`, 3 `MISO`,
+4 `SCK`, 5 `GND`, 6 `+3.3V`. Check the marking on your board before you power it.
 
 **Packet layout**
 
@@ -380,7 +383,7 @@ That bearing is coarse (a 45° sector at best), only works with the tilted dome
 wiring entered in the settings panel. With a fixed dome and an open sky, the sky calibration in
 the same panel measures both from the satellites themselves.
 
-Then connect `J11` to your host and start reading packets. Give the receivers a clear view of
+Then connect `J13` to your host and start reading packets. Give the receivers a clear view of
 the sky: a cold start takes around half a minute before the first fix.
 
 ## Built for FalconEdge

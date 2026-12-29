@@ -141,8 +141,8 @@ void SpiFusion_Init(void)
 	__HAL_AFIO_REMAP_SWJ_NOJTAG();
 	__HAL_AFIO_REMAP_SPI1_ENABLE();
 
-	/* J11 pinout:
-	 * 1=SS(PB1), 2=MOSI(PB5), 3=MISO(PB4), 4=SCK(PB3), 5=GND, 6=+3.3V
+	/* J13 pinout:
+	 * 1,2=+3.3V, 3,4=GND, 5=SCK(PB3), 6=MISO(PB4), 7=MOSI(PB5), 8=SS(PB1)
 	 */
 	GPIO_InitTypeDef gpio = {0};
 
